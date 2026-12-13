@@ -1,0 +1,19 @@
+{
+  "name": "rivus-strategy-audit",
+  "description": "Zero-login historical strategy auditing CLI and agent skill by Rivus.",
+  "owner": {
+    "name": "Rivus",
+    "url": "https://rivus.global"
+  },
+  "plugins": [
+    {
+      "name": "strategy-audit",
+      "source": "./",
+      "description": "Test any trading hunch on real historical data in 30 seconds with Bar T+1 open fills, explicit slippage & fees, IS/OOS splits, and Gross-vs-Net Receipt Cards.",
+      "version": "0.1.0",
+      "homepage": "https://rivus.global/research/",
+      "repository": "https://github.com/rivusglobal/strategy-audit",
+      "license": "MIT"
+    }
+  ]
+}

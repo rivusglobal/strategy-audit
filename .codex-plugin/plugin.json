@@ -1,0 +1,13 @@
+{
+  "name": "strategy-audit",
+  "version": "0.1.0",
+  "description": "Test any trading hunch on real historical data in 30 seconds: zero-login CLI and agent skill with Bar T+1 open fills, explicit slippage & fees, IS/OOS splits, and Gross-vs-Net Receipt Cards.",
+  "homepage": "https://rivus.global/research/",
+  "repository": "https://github.com/rivusglobal/strategy-audit",
+  "license": "MIT",
+  "author": {
+    "name": "Rivus",
+    "url": "https://rivus.global"
+  },
+  "skills": "./skills/"
+}

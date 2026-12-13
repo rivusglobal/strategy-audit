@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "strategy-audit"
+version = "0.1.0"
+description = "Test any trading hunch on real historical data in 30 seconds: zero-login CLI and agent skill with Bar T+1 open fills, explicit slippage & fees, IS/OOS splits, and Gross-vs-Net Receipt Cards."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+  { name = "Rivus" }
+]
+keywords = ["trading", "backtest", "quantitative-finance", "cli", "claude-code", "strategy-audit"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Financial and Insurance Industry",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+]
+dependencies = [
+  "Pillow>=10.1.0",
+  "PyYAML>=6.0",
+  "rich>=13.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+]
+
+[project.scripts]
+strategy-audit = "strategy_audit.cli:main"
+
+[project.urls]
+Homepage = "https://rivus.global/research/"
+Repository = "https://github.com/rivusglobal/strategy-audit"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
