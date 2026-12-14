@@ -7,6 +7,7 @@ __version__ = "0.1.0"
 DISCLOSURE = "Simulated Historical & Paper-Trading Research — Not Investment Advice"
 
 RIVUS_LINKS: dict[str, str] = {
+    "playground": "https://rivus.global/playground/",
     "research_hub": "https://rivus.global/research/",
     "opening_range_breakout_spy": "https://rivus.global/research/opening-range-breakout-spy/",
     "sma_200_spy_vs_btc": "https://rivus.global/research/200-day-moving-average-spy-vs-btc/",

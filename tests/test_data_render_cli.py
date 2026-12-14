@@ -6,10 +6,11 @@ import json
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
+from rich.console import Console
 
 from strategy_audit import DISCLOSURE
-from strategy_audit.cli import main as cli_main
+from strategy_audit.cli import build_parser, main as cli_main
 from strategy_audit.data import (
     DataFetchError,
     MarketData,
@@ -23,12 +24,17 @@ from strategy_audit.presets import get_preset, list_presets
 from strategy_audit.render import (
     CARD_HEIGHT,
     CARD_WIDTH,
+    PNG_FOOTER_URL,
+    _FontKit,
+    _text_width,
     render_benchmark_card,
     render_benchmark_json,
     render_benchmark_markdown,
+    render_benchmark_terminal,
     render_run_card,
     render_run_json,
     render_run_markdown,
+    render_run_terminal,
 )
 
 
@@ -93,7 +99,7 @@ def test_parse_binance_klines_excludes_open_candle() -> None:
     assert bars[0].close == 42500.0
 
 
-def test_json_markdown_and_links_integrity(equity_market_data: MarketData) -> None:
+def test_json_markdown_terminal_and_links_integrity(equity_market_data: MarketData) -> None:
     res = run_backtest(get_preset("sma-200"), equity_market_data)
     raw_json = render_run_json(res)
     data = json.loads(raw_json)
@@ -101,6 +107,9 @@ def test_json_markdown_and_links_integrity(equity_market_data: MarketData) -> No
     assert data["schema_version"] == "1.0"
     assert data["disclosure"] == DISCLOSURE
     assert "Bar T+1 open fills" in data["execution"]["summary"]
+    assert data["links"]["playground"] == "https://rivus.global/playground/"
+    assert data["links"]["research_hub"] == "https://rivus.global/research/"
+    assert data["links"]["app"] == "https://app.rivus.global"
     assert data["links"]["mcp_endpoint"] == "https://mcp.rivus.global/mcp"
     assert "/arena/" not in raw_json
     assert "roster.json" not in raw_json
@@ -109,16 +118,61 @@ def test_json_markdown_and_links_integrity(equity_market_data: MarketData) -> No
     md = render_run_markdown(res)
     assert DISCLOSURE in md
     assert "Bar T+1 open fills" in md
+    assert "https://rivus.global/playground/" in md
+    assert "$0 Free tier" in md
+    assert "https://rivus.global/research/" in md
+    assert "https://app.rivus.global" in md
+    assert "https://mcp.rivus.global/mcp" in md
+    assert "mcp.rivus.global/mcp/" not in md
+    assert "/arena/" not in md
+
+    run_con = Console(record=True, width=140)
+    render_run_terminal(res, console=run_con)
+    run_term = run_con.export_text()
+    assert DISCLOSURE in run_term
+    assert "https://rivus.global/playground/" in run_term
+    assert "https://rivus.global/research/" in run_term
+    assert "https://app.rivus.global" in run_term
+    assert "https://mcp.rivus.global/mcp" in run_term
 
     bench = run_benchmark(list_presets(), equity_market_data)
     bench_json = render_benchmark_json(bench)
     b_data = json.loads(bench_json)
     assert b_data["schema_version"] == "1.0"
     assert len(b_data["rows"]) == 6
-    assert DISCLOSURE in render_benchmark_markdown(bench)
+    assert b_data["links"]["playground"] == "https://rivus.global/playground/"
+    assert b_data["links"]["mcp_endpoint"] == "https://mcp.rivus.global/mcp"
+
+    bench_md = render_benchmark_markdown(bench)
+    assert DISCLOSURE in bench_md
+    assert "https://rivus.global/playground/" in bench_md
+    assert "https://rivus.global/research/" in bench_md
+    assert "https://app.rivus.global" in bench_md
+    assert "https://mcp.rivus.global/mcp" in bench_md
+
+    bench_con = Console(record=True, width=140)
+    render_benchmark_terminal(bench, console=bench_con)
+    bench_term = bench_con.export_text()
+    assert DISCLOSURE in bench_term
+    assert "https://rivus.global/playground/" in bench_term
+    assert "https://rivus.global/research/" in bench_term
+
+    help_text = build_parser().format_help()
+    assert "https://rivus.global/playground/" in help_text
+    assert "https://mcp.rivus.global/mcp" in help_text
 
 
-def test_png_cards_are_1200x630_and_under_150kb(equity_market_data: MarketData, tmp_path: Path) -> None:
+def test_png_cards_are_1200x630_under_150kb_and_footer_unclipped(
+    equity_market_data: MarketData, tmp_path: Path
+) -> None:
+    assert PNG_FOOTER_URL == "rivus.global/playground · rivus.global/research"
+    fonts = _FontKit()
+    probe = Image.new("RGB", (CARD_WIDTH, CARD_HEIGHT))
+    draw = ImageDraw.Draw(probe)
+    disc_right = 32 + _text_width(draw, DISCLOSURE, fonts.sans(12, bold=True))
+    url_left = CARD_WIDTH - 32 - _text_width(draw, PNG_FOOTER_URL, fonts.mono(12, bold=True))
+    assert url_left - disc_right >= 40
+
     res = run_backtest(get_preset("sma-200"), equity_market_data)
     run_png = tmp_path / "run.png"
     render_run_card(res, run_png)

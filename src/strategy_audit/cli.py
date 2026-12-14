@@ -12,7 +12,7 @@ from rich import box
 from rich.console import Console
 from rich.table import Table
 
-from strategy_audit import __version__
+from strategy_audit import RIVUS_LINKS, __version__
 from strategy_audit.data import DataFetchError, fetch_market_data
 from strategy_audit.engine import BacktestError, ExecutionConfig, run_backtest, run_benchmark
 from strategy_audit.ledger import append_benchmark_to_ledger, append_run_to_ledger
@@ -60,6 +60,11 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Test any trading hunch on real historical data in 30 seconds — "
             "Bar T+1 open fills, explicit slippage & fees, IS/OOS splits, and Gross-vs-Net Receipt Cards."
+        ),
+        epilog=(
+            f"Live Backtest Playground ($0 Free tier, 5 daily backtests/mo, no CC): {RIVUS_LINKS['playground']} | "
+            f"Research: {RIVUS_LINKS['research_hub']} | "
+            f"Cloud & Hosted MCP (Basic $39/mo+): {RIVUS_LINKS['app']} · {RIVUS_LINKS['mcp_endpoint']}"
         ),
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")

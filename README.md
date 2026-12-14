@@ -4,6 +4,8 @@
 
 Zero-login CLI and Claude Code / Cursor / Codex skill for auditing trading rules on real public daily OHLCV data with **Bar T+1 open fills**, explicit slippage & fees, chronological **IS/OOS splits**, static **lookahead rejection**, and shareable **Gross-vs-Net Receipt Cards**.
 
+> Prefer testing in the browser? Try the **[Rivus Live Backtest Playground](https://rivus.global/playground/)** — compile plain-English trading hunches into inspectable Rivus specs on Rivus's permanent **`$0` Free tier** (5 daily backtests/month, no credit card, 1-year daily lookback on US equities/ETFs & spot BTC/ETH).
+
 ![6 Classic Archetypes vs. SPY Buy & Hold OOS Benchmark](assets/benchmark-spy.png)
 
 ---
@@ -64,7 +66,7 @@ strategy-audit run sma-200 --symbol BTC-USD --card assets/audit-btc-sma200.png
 
 ![200-Day Moving Average Trend Filter on BTC-USD Receipt Card](assets/audit-btc-sma200.png)
 
-- **OOS Window (`2024-07-25` to `2026-12-12`, 871 Binance daily bars):** `+7.1%` Gross Illusion vs. **`+4.3%` Net Realistic** (`-2.9 pp` drag across 14 OOS round-trips / `11.3x/yr` turnover), outperforming identical-window `BTC-USD` Buy & Hold (`-27.2%`) by **`+31.4 pp`** and cutting max drawdown from `-65.4%` to `-31.7%`.
+- **OOS Window (`2024-07-25` to `2026-12-13`, 872 Binance daily bars):** `+7.1%` Gross Illusion vs. **`+4.3%` Net Realistic** (`-2.9 pp` drag across 14 OOS round-trips / `11.3x/yr` turnover), outperforming identical-window `BTC-USD` Buy & Hold (`-27.2%`) by **`+31.5 pp`** and cutting max drawdown from `-65.4%` to `-31.7%`.
 - **In-Sample (`2019-01-01` to `2024-07-24`):** `+354.7%` Net (`0.83` Net Sharpe, `-64.0%` Max DD) vs. OOS `0.21` Net Sharpe → **Regime-Dependent**.
 - **Execution Parameters:** `Bar T+1 open fills | Slippage: 5 bps/side | Fee: 5 bps/side` | *Simulated Historical & Paper-Trading Research — Not Investment Advice*.
 
@@ -119,15 +121,15 @@ entry:
 
 ## Go Further with Rivus
 
-When a hypothesis survives your local daily OOS gate — or needs intraday bars, funding/borrow accounting, multi-asset portfolio simulation, paper trading, and Self-Evolving Autoresearch:
+When a hypothesis survives your local daily OOS gate — or when you want to test ideas in the browser or scale to full multi-year intraday & live paper trading:
 
-- **Rivus Research Teardowns:** https://rivus.global/research/
+- **[Live Backtest Playground](https://rivus.global/playground/) (`$0` Free tier — permanent, no credit card):** Compile plain-English trading hunches into inspectable Rivus specs and run up to **5 daily backtests/month** with a 1-year daily lookback across US equities/ETFs and spot BTC/ETH.
+- **[Rivus Cloud](https://app.rivus.global) & [Rivus MCP Plugin](https://github.com/rivusglobal/rivus-mcp-plugin) (Basic `$39/mo+`):** Connect Claude Code / Cursor / Codex to `https://mcp.rivus.global/mcp` (1,000+ hosted MCP calls/mo) and unlock full multi-year history, OKX crypto perpetuals (funding-aware), Polymarket 5s bars, multi-asset portfolio simulation, Self-Evolving Autoresearch, and paper/live trading engines.
+- **[Rivus Research Teardowns](https://rivus.global/research/):**
   - [Opening Range Breakout on SPY](https://rivus.global/research/opening-range-breakout-spy/)
   - [200-Day Moving Average: SPY vs. BTC](https://rivus.global/research/200-day-moving-average-spy-vs-btc/)
   - [Crypto Perpetual Funding Carry](https://rivus.global/research/crypto-perp-funding-carry/)
   - [Polymarket 15m Crypto OOS Gate](https://rivus.global/research/polymarket-15m-crypto-oos-gate/)
-- **Rivus Cloud & Paper Trading:** https://app.rivus.global
-- **Rivus MCP Plugin** (connects Claude Code / Cursor / Codex to `https://mcp.rivus.global/mcp`): https://github.com/rivusglobal/rivus-mcp-plugin
 
 ---
 
