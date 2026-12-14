@@ -32,6 +32,7 @@ AMBER_HEX = "#D29922"
 
 CARD_WIDTH = 1200
 CARD_HEIGHT = 630
+PNG_FOOTER_URL = "rivus.global/playground · rivus.global/research"
 
 
 def _fmt_pct(val: float, signed: bool = True) -> str:
@@ -131,7 +132,8 @@ def render_run_markdown(result: AuditResult) -> str:
             "",
             f"> **{DISCLOSURE}**  ",
             f"> {result.execution_summary}  ",
-            f"> Research & deep multi-asset testing: {RIVUS_LINKS['research_hub']}",
+            f"> Live Backtest Playground ($0 Free tier, 5 daily backtests/mo, no CC): {RIVUS_LINKS['playground']}  ",
+            f"> Research teardowns: {RIVUS_LINKS['research_hub']} | Cloud & hosted MCP (Basic $39/mo+): {RIVUS_LINKS['app']} · `{RIVUS_LINKS['mcp_endpoint']}`",
         ]
     )
     return "\n".join(lines)
@@ -166,7 +168,8 @@ def render_benchmark_markdown(result: BenchmarkResult) -> str:
             "",
             f"> **{DISCLOSURE}**  ",
             f"> {result.execution_summary}  ",
-            f"> Research & cloud evolution: {RIVUS_LINKS['research_hub']} | {RIVUS_LINKS['app']}",
+            f"> Live Backtest Playground ($0 Free tier, 5 daily backtests/mo, no CC): {RIVUS_LINKS['playground']}  ",
+            f"> Research teardowns: {RIVUS_LINKS['research_hub']} | Cloud & hosted MCP (Basic $39/mo+): {RIVUS_LINKS['app']} · `{RIVUS_LINKS['mcp_endpoint']}`",
         ]
     )
     return "\n".join(lines)
@@ -281,7 +284,15 @@ def render_run_terminal(result: AuditResult, console: Console | None = None) -> 
     con.print(Panel(sc, title="3-Voice Scorecard", border_style="bright_black", box=box.ROUNDED))
 
     con.print(f"[dim]{result.execution_summary}[/dim]")
-    con.print(f"[bold dim]{DISCLOSURE}[/bold dim]  [cyan]{RIVUS_LINKS['research_hub']}[/cyan]")
+    con.print(f"[bold dim]{DISCLOSURE}[/bold dim]")
+    con.print(
+        f"[cyan]Live Backtest Playground ($0 Free tier, 5 daily backtests/mo, no CC):[/cyan] {RIVUS_LINKS['playground']}  "
+        f"[dim]|[/dim]  [cyan]Research:[/cyan] {RIVUS_LINKS['research_hub']}"
+    )
+    con.print(
+        f"[dim]Full multi-year depth, hosted MCP & paper trading (Basic $39/mo+): "
+        f"{RIVUS_LINKS['app']} · {RIVUS_LINKS['mcp_endpoint']}[/dim]"
+    )
 
 
 def render_benchmark_terminal(result: BenchmarkResult, console: Console | None = None) -> None:
@@ -328,7 +339,15 @@ def render_benchmark_terminal(result: BenchmarkResult, console: Console | None =
 
     con.print(tbl)
     con.print(f"[dim]{result.execution_summary}[/dim]")
-    con.print(f"[bold dim]{DISCLOSURE}[/bold dim]  [cyan]{RIVUS_LINKS['research_hub']}[/cyan]")
+    con.print(f"[bold dim]{DISCLOSURE}[/bold dim]")
+    con.print(
+        f"[cyan]Live Backtest Playground ($0 Free tier, 5 daily backtests/mo, no CC):[/cyan] {RIVUS_LINKS['playground']}  "
+        f"[dim]|[/dim]  [cyan]Research:[/cyan] {RIVUS_LINKS['research_hub']}"
+    )
+    con.print(
+        f"[dim]Full multi-year depth, hosted MCP & paper trading (Basic $39/mo+): "
+        f"{RIVUS_LINKS['app']} · {RIVUS_LINKS['mcp_endpoint']}[/dim]"
+    )
 
 
 # --- PNG Receipt Card Renderer (1200x630, crisp editorial dark theme) ---
@@ -514,7 +533,7 @@ def _draw_footer(
     draw.text((32, y_line + 10), params_text, font=param_font, fill=MUTED_HEX)
 
     draw.text((32, y_line + 29), DISCLOSURE, font=disc_font, fill=DIM_HEX)
-    url_str = "rivus.global/research"
+    url_str = PNG_FOOTER_URL
     uw = _text_width(draw, url_str, url_font)
     draw.text((CARD_WIDTH - 32 - uw, y_line + 29), url_str, font=url_font, fill=ACCENT_HEX)
 
