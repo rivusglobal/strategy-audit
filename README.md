@@ -1,10 +1,12 @@
 # strategy-audit
 
-**Test any trading hunch on real historical data in 30 seconds — and let Rivus evolve and run surviving rules.**
+**Most backtests die on fees. Reality-check any trading idea against real market data in 30 seconds — zero login, zero API keys.**
 
-Zero-login CLI and Claude Code / Cursor / Codex skill for auditing trading rules on real public daily OHLCV data with **Bar T+1 open fills**, explicit slippage & fees, chronological **IS/OOS splits**, static **lookahead rejection**, and shareable **Gross-vs-Net Receipt Cards**.
+Open-source CLI and Claude Code / Cursor / Codex skill for auditing trading rules on real public daily OHLCV data with **Bar T+1 open fills**, explicit slippage & fees, chronological **IS/OOS splits**, static **lookahead rejection**, and shareable **Gross-vs-Net Receipt Cards**.
 
 > Prefer testing in the browser? Try the **[Rivus Live Backtest Playground](https://rivus.global/playground/)** — compile plain-English trading hunches into inspectable Rivus specs on Rivus's permanent **`$0` Free tier** (5 daily backtests/month, no credit card, 1-year daily lookback on US equities/ETFs & spot BTC/ETH).
+
+In our 6-archetype OOS benchmark on `SPY` (2024–2026), classic RSI + MACD looks **`+6.2%` profitable** in a naive Bar `T` close backtest — then flips to **`-5.5%` net (`-11.7 pp` cost drag)** once Bar `T+1` open fills and 5 bps/side slippage + 2 bps/side fees hit.
 
 ![6 Classic Archetypes vs. SPY Buy & Hold OOS Benchmark](assets/benchmark-spy.png)
 
