@@ -701,3 +701,52 @@ def evaluate_rule(rule: dict[str, Any], series_map: dict[str, list[float | None]
             return prev_lhs <= prev_rhs and lhs > rhs
         return prev_lhs >= prev_rhs and lhs < rhs
     return False
+
+
+def _indicator_warmup_bars(ind: IndicatorSpec) -> int:
+    if ind.type == "macd":
+        # Seed fast/slow/signal EMAs with extra bars for convergence
+        return max(ind.slow + ind.signal, (ind.slow + ind.signal) * 3) + ind.shift
+    if ind.type == "ema":
+        return max(ind.window, ind.window * 3) + ind.shift
+    if ind.type == "rsi":
+        # Wilder smoothing converges cleanly after ~5x window bars
+        return max(ind.window, ind.window * 5) + ind.shift
+    if ind.type in {"roc", "vol"}:
+        return ind.window + ind.shift
+    return max(0, ind.window - 1) + ind.shift
+
+
+def _rule_warmup_bars(node: dict[str, Any], ind_warmups: dict[str, int]) -> int:
+    op, arg = next(iter(node.items()))
+    if op in {"all", "any"}:
+        return max((_rule_warmup_bars(child, ind_warmups) for child in arg), default=0)
+    if op == "not":
+        return _rule_warmup_bars(arg, ind_warmups)
+
+    cross_extra = 1 if op in {"crosses_above", "crosses_below"} else 0
+    best = 0
+    for operand in arg:
+        if isinstance(operand, str):
+            m = _LAG_CALL_RE.match(operand.strip())
+            if m:
+                ref_name, lag_val = m.group(1), int(m.group(2))
+                base_ref = ref_name.split(".", 1)[0]
+                best = max(best, ind_warmups.get(base_ref, 0) + lag_val + cross_extra)
+            else:
+                base_ref = operand.split(".", 1)[0]
+                best = max(best, ind_warmups.get(base_ref, 0) + cross_extra)
+    return best
+
+
+def required_warmup_bars(spec: StrategySpec) -> int:
+    """Return pre-start trading bars required so all indicators/rules are ready on day 1."""
+    ind_warmups = {name: _indicator_warmup_bars(ind) for name, ind in spec.indicators.items()}
+    needed = max(ind_warmups.values(), default=0)
+    if spec.sizing.type == "vol_target":
+        needed = max(needed, spec.sizing.vol_window)
+    for rule in (spec.entry, spec.exit, spec.short_entry, spec.short_exit):
+        if rule is not None:
+            needed = max(needed, _rule_warmup_bars(rule, ind_warmups))
+    # +2 bars so the bar preceding evaluation start can also produce a causal signal
+    return needed + 2 if needed > 0 else 0

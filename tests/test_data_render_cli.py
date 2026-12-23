@@ -15,6 +15,7 @@ from strategy_audit.data import (
     DataFetchError,
     MarketData,
     classify_symbol,
+    load_csv_market_data,
     parse_binance_klines_payload,
     parse_yahoo_chart_payload,
 )
@@ -22,11 +23,16 @@ from strategy_audit.engine import run_backtest, run_benchmark
 from strategy_audit.ledger import append_benchmark_to_ledger, append_run_to_ledger
 from strategy_audit.presets import get_preset, list_presets
 from strategy_audit.render import (
+    AMBER_HEX,
     CARD_HEIGHT,
     CARD_WIDTH,
+    GREEN_HEX,
     PNG_FOOTER_URL,
+    RED_HEX,
     _FontKit,
     _text_width,
+    _verdict_color,
+    _verdict_rich_style,
     render_benchmark_card,
     render_benchmark_json,
     render_benchmark_markdown,
@@ -223,3 +229,123 @@ def test_cli_presets_init_spec_and_lookahead_exit_code(tmp_path: Path, capsys) -
     assert code == 2
     err_payload = json.loads(capsys.readouterr().out)
     assert err_payload["error"] == "LOOKAHEAD_FLAGGED"
+
+
+def test_verdict_colors_and_styles_include_trailed_bh() -> None:
+    assert _verdict_color("Passed OOS") == GREEN_HEX
+    assert _verdict_color("Trailed B&H") == AMBER_HEX
+    assert _verdict_color("Regime-Dependent") == AMBER_HEX
+    assert _verdict_color("Bled Out on Fees") == RED_HEX
+    assert _verdict_color("Rejected at OOS Gate") == RED_HEX
+    assert _verdict_rich_style("Trailed B&H") == "bold yellow"
+
+
+def _write_csv(path: Path, bars, *, headers: str = "Date,Open,High,Low,Close,Volume", reverse: bool = False, adj_scale: float | None = None) -> None:
+    rows = list(reversed(bars)) if reverse else list(bars)
+    lines = [headers]
+    for b in rows:
+        if adj_scale is not None:
+            lines.append(f"{b.date},{b.open},{b.high},{b.low},{b.close},{b.close * adj_scale},{b.volume}")
+        elif "Volume" in headers or "volume" in headers:
+            lines.append(f"{b.date},{b.open},{b.high},{b.low},{b.close},{b.volume}")
+        else:
+            lines.append(f"{b.date},{b.open},{b.high},{b.low},{b.close}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_csv_data_run_benchmark_optional_symbol_and_warmup(equity_market_data: MarketData, tmp_path: Path, capsys) -> None:
+    csv_path = tmp_path / "prices.csv"
+    # Descending order + mixed-case headers + no Volume column
+    _write_csv(csv_path, equity_market_data.bars, headers="TIMESTAMP,open,HIGH,low,Close", reverse=True)
+
+    # 1. `run` with --data and omitted --symbol / --start / --end
+    code = cli_main(["run", "sma-200", "--data", str(csv_path), "--json", "--no-ledger"])
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["market"]["canonical_symbol"] == "PRICES"
+    assert payload["market"]["data_source"] == "csv"
+    assert payload["metrics"]["full_sample"]["start_date"] == equity_market_data.bars[0].date
+    assert payload["metrics"]["full_sample"]["end_date"] == equity_market_data.bars[-1].date
+
+    # 2. `benchmark` with --data, explicit --symbol, and --start after 260 warmup rows
+    eval_start = equity_market_data.bars[260].date
+    eval_end = equity_market_data.bars[520].date
+    card_path = tmp_path / "csv-bench.png"
+    code = cli_main(
+        [
+            "benchmark",
+            "--data",
+            str(csv_path),
+            "--symbol",
+            "MYETF",
+            "--start",
+            eval_start,
+            "--end",
+            eval_end,
+            "--full-sample",
+            "--json",
+            "--no-ledger",
+            "--card",
+            str(card_path),
+        ]
+    )
+    assert code == 0
+    b_payload = json.loads(capsys.readouterr().out)
+    assert b_payload["market"]["canonical_symbol"] == "MYETF"
+    assert b_payload["market"]["data_source"] == "csv"
+    assert b_payload["benchmark"]["primary_metrics"]["start_date"] == eval_start
+    assert b_payload["benchmark"]["primary_metrics"]["end_date"] == eval_end
+    assert b_payload["benchmark"]["primary_metrics"]["bars"] == 261
+    # Verify warmup rows enabled dual-momentum (252d ROC) to be active inside the 261-bar window
+    dm_row = next(r for r in b_payload["rows"] if r["slug"] == "dual-momentum")
+    assert dm_row["primary_metrics"]["time_in_market_pct"] > 20.0
+    assert card_path.is_file()
+    assert card_path.stat().st_size < 150 * 1024
+
+
+def test_csv_adj_close_scaling_and_validation_errors(equity_market_data: MarketData, tmp_path: Path, capsys) -> None:
+    # Adj Close scaling (2-for-1 split ratio 0.5)
+    adj_csv = tmp_path / "split_spy.csv"
+    _write_csv(
+        adj_csv,
+        equity_market_data.bars[:40],
+        headers="Date,Open,High,Low,Close,Adj Close,Volume",
+        adj_scale=0.5,
+    )
+    md = load_csv_market_data(adj_csv)
+    assert md.source == "csv"
+    assert md.canonical_symbol == "SPLIT_SPY"
+    assert md.bars[0].close == pytest.approx(equity_market_data.bars[0].close * 0.5)
+    assert md.bars[0].open == pytest.approx(equity_market_data.bars[0].open * 0.5)
+
+    # Missing file
+    missing = tmp_path / "nope.csv"
+    with pytest.raises(DataFetchError, match="not found"):
+        load_csv_market_data(missing)
+    assert cli_main(["run", "sma-200", "--data", str(missing), "--json", "--no-ledger"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == "DATA_FETCH_ERROR"
+
+    # Missing required columns
+    bad_cols = tmp_path / "bad_cols.csv"
+    bad_cols.write_text("Date,Open,Close\n2024-01-01,100,101\n", encoding="utf-8")
+    with pytest.raises(DataFetchError, match="missing required column"):
+        load_csv_market_data(bad_cols)
+
+    # Duplicate dates
+    dup_csv = tmp_path / "dup.csv"
+    dup_csv.write_text(
+        "Date,Open,High,Low,Close\n2024-01-01,100,101,99,100.5\n2024-01-01,100,102,99,101\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(DataFetchError, match="Duplicate date"):
+        load_csv_market_data(dup_csv)
+
+    # Invalid numeric price
+    bad_num = tmp_path / "bad_num.csv"
+    bad_num.write_text("Date,Open,High,Low,Close\n2024-01-01,abc,101,99,100.5\n", encoding="utf-8")
+    with pytest.raises(DataFetchError, match="Invalid open value"):
+        load_csv_market_data(bad_num)
+
+    # Empty date range
+    with pytest.raises(DataFetchError, match="no bars in requested date range"):
+        load_csv_market_data(adj_csv, start="2099-01-01")

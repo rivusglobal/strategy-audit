@@ -12,6 +12,9 @@ Zero-login CLI and Claude Code / Cursor / Codex skill for auditing trading rules
 
 ## Quick Start (Zero Login, Zero API Keys)
 
+> [!WARNING]
+> **Not on PyPI:** `strategy-audit` is **not** published on PyPI — `pip install strategy-audit` installs an unrelated third-party package (`Shivanshu49/strategy-audit`). Always run or install directly from GitHub using `uvx --from git+...` or `pipx install git+...`.
+
 Run directly from GitHub with `uvx` or install via `pipx`:
 
 ```bash
@@ -21,6 +24,10 @@ uvx --from git+https://github.com/rivusglobal/strategy-audit strategy-audit benc
 # Or install globally with pipx
 pipx install git+https://github.com/rivusglobal/strategy-audit
 strategy-audit run sma-200 --symbol BTC-USD --card audit-btc-sma200.png
+
+# Or run completely offline on your own daily OHLCV CSV (--symbol is optional)
+strategy-audit benchmark --data prices.csv
+strategy-audit run sma-200 --data prices.csv --symbol SPY --start 2019-01-01
 ```
 
 ### Install as an Agent Skill (Claude Code / Cursor / Codex)
@@ -43,18 +50,18 @@ strategy-audit benchmark --symbol SPY --card assets/benchmark-spy.png
 
 | Strategy | OOS Gross | OOS Net | Fill+Cost Drag | Net Sharpe | Max DD | Trades | vs B&H | Verdict |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `sma-200` — 200-Day Moving Average Trend Filter | +20.0% | +19.0% | -1.0 pp | 0.64 | -10.9% | 5 | -11.7 pp | **Passed OOS** |
-| `breakout-20` — 20-Day Donchian Channel Breakout | +10.9% | +12.6% | +1.7 pp | 0.62 | -7.8% | 12 | -18.1 pp | **Passed OOS** |
-| `rsi-macd` — Classic RSI + MACD Momentum Crossover | +6.2% | -5.5% | -11.7 pp | -0.24 | -14.1% | 38 | -36.2 pp | **Bled Out on Fees** |
-| `dual-momentum` — 12-Month Absolute Momentum Filter | +20.4% | +20.0% | -0.4 pp | 0.57 | -22.8% | 1 | -10.7 pp | **Regime-Dependent** |
-| `mean-reversion-z` — Short-Horizon 20-Day Z-Score Mean Reversion | +24.4% | +17.8% | -6.6 pp | 0.60 | -10.0% | 19 | -12.9 pp | **Passed OOS** |
-| `vol-target-trend` — Volatility-Targeted 50/200 Moving Average Trend | +11.5% | +9.4% | -2.1 pp | 0.35 | -15.5% | 1 | -21.3 pp | **Regime-Dependent** |
-| **SPY Buy & Hold** | +30.7% | +30.7% | — | 0.74 | -18.8% | — | — | **Benchmark** |
+| `sma-200` — 200-Day Moving Average Trend Filter | +22.0% | +21.0% | -1.1 pp | 0.70 | -10.9% | 5 | -17.3 pp | **Trailed B&H** |
+| `breakout-20` — 20-Day Donchian Channel Breakout | +10.9% | +12.6% | +1.7 pp | 0.62 | -7.8% | 12 | -25.6 pp | **Trailed B&H** |
+| `rsi-macd` — Classic RSI + MACD Momentum Crossover | +6.8% | -5.5% | -12.3 pp | -0.25 | -14.1% | 39 | -43.8 pp | **Bled Out on Fees** |
+| `dual-momentum` — 12-Month Absolute Momentum Filter | +27.3% | +26.9% | -0.4 pp | 0.71 | -22.8% | 1 | -11.3 pp | **Regime-Dependent** |
+| `mean-reversion-z` — Short-Horizon 20-Day Z-Score Mean Reversion | +26.1% | +19.4% | -6.7 pp | 0.64 | -10.0% | 19 | -18.9 pp | **Trailed B&H** |
+| `vol-target-trend` — Volatility-Targeted 50/200 Moving Average Trend | +15.7% | +13.5% | -2.2 pp | 0.46 | -15.5% | 1 | -24.7 pp | **Regime-Dependent** |
+| **SPY Buy & Hold** | +38.2% | +38.2% | — | 0.87 | -18.8% | — | — | **Benchmark** |
 
 > **Simulated Historical & Paper-Trading Research — Not Investment Advice**  
-> Bar T+1 open fills | Slippage: 5 bps/side | Fee: 2 bps/side | IS: 2019-01-02..2024-07-23 | OOS: 2024-07-24..2026-12-11 (600 OOS bars, Yahoo Finance split/dividend-adjusted daily bars)
+> Bar T+1 open fills | Slippage: 5 bps/side | Fee: 2 bps/side | IS: 2019-01-02..2024-07-29 | OOS: 2024-07-30..2026-12-21 (602 OOS bars, Yahoo Finance split/dividend-adjusted daily bars)
 
-Notice `rsi-macd`: on frictionless Bar `T` close fills it looks `+6.2%` profitable, but across 38 OOS round-trips, Bar `T+1` open fills plus 5 bps slippage and 2 bps fee per side create `-11.7 pp` of drag — flipping it to `-5.5%` net (**Bled Out on Fees**).
+Notice `rsi-macd`: on frictionless Bar `T` close fills it looks `+6.8%` profitable, but across 39 OOS round-trips, Bar `T+1` open fills plus 5 bps slippage and 2 bps fee per side create `-12.3 pp` of drag — flipping it to `-5.5%` net (**Bled Out on Fees**). Meanwhile, `sma-200`, `breakout-20`, and `mean-reversion-z` stay net positive but lag passive `SPY` Buy & Hold (`+38.2%`), so they are labeled **Trailed B&H** rather than **Passed OOS**.
 
 ---
 
@@ -108,9 +115,10 @@ entry:
 ## What Local v1 Does — and Does Not — Model
 
 **Included locally (zero login):**
-- Real public daily OHLCV bars from Yahoo Finance (split/dividend adjusted) and Binance Vision (`data-api.binance.vision`), cached in `~/.cache/strategy-audit/` (`--no-cache` to bypass). Never fabricates synthetic prices.
+- Real public daily OHLCV bars from Yahoo Finance (split/dividend adjusted) and Binance Vision (`data-api.binance.vision`), cached in `~/.cache/strategy-audit/` (`--no-cache` to bypass), or completely offline from your own CSV via `--data prices.csv` (`date`/`timestamp`, `open`, `high`, `low`, `close`, optional `adj close`/`volume`). Never fabricates synthetic prices.
+- Automatic causal pre-start warmup before `--start` so 200/252-day indicators are ready on day 1 while returns, drawdowns, IS/OOS splits, and Buy & Hold stay strictly scoped to `--start`..`--end`.
 - Signal evaluation strictly on Bar `T` close; Gross Illusion (Bar `T` close, 0 bps) vs. Net Realistic (Bar `T+1` open + explicit slippage & fees).
-- Chronological 70/30 IS/OOS split (or `--oos-start YYYY-MM-DD`; `--full-sample` is explicitly tagged `Full-Sample Unvalidated`).
+- Chronological 70/30 IS/OOS split (or `--oos-start YYYY-MM-DD`; `--full-sample` is explicitly tagged `Full-Sample Unvalidated`), with strict OOS verdicts (`Passed OOS` requires beating Buy & Hold; positive-net laggards are labeled `Trailed B&H`).
 
 **Not modeled in local daily v1:**
 - Intraday / tick / order-book execution, overnight stop-loss gaps, or partial fills.

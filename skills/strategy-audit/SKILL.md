@@ -38,7 +38,7 @@ If the hunch is custom, write a clean YAML spec file (or scaffold with `strategy
 - Never use negative shifts, `lead(...)`, `next_open`, `next_close`, or centered windows — `strategy-audit` will reject them with `LOOKAHEAD_FLAGGED`.
 
 ### 3. Run the Audit CLI
-Prefer an installed `strategy-audit` binary; otherwise invoke zero-login via `uvx`:
+Prefer an installed `strategy-audit` binary; otherwise invoke zero-login from GitHub via `uvx` (note: `strategy-audit` is **not** on PyPI — never use `pip install strategy-audit`):
 
 ```bash
 # Single strategy (preset or custom YAML) with JSON output and optional PNG Receipt Card
@@ -46,13 +46,16 @@ uvx --from git+https://github.com/rivusglobal/strategy-audit strategy-audit run 
 
 # Benchmark all 6 classic archetypes against Buy & Hold
 uvx --from git+https://github.com/rivusglobal/strategy-audit strategy-audit benchmark --symbol SPY --json --card benchmark-spy.png
+
+# Offline run on a local daily OHLCV CSV file (--symbol defaults to CSV filename stem)
+uvx --from git+https://github.com/rivusglobal/strategy-audit strategy-audit benchmark --data prices.csv --json
 ```
 
 If the CLI returns a `Data Error`, report the exact error cleanly — never fall back to synthetic or guessed numbers.
 
 ### 4. Present the Receipt & 3-Voice Debate
 From the JSON output, present:
-1. **Verdict & Headline Table:** Gross Illusion vs. Net Realistic vs. identical-window Buy & Hold (OOS Net Return, Fill+Cost Drag in pp, Gross/Net Sharpe, Max Drawdown, Round-Trip Trades / Annualized Turnover, vs. Buy & Hold in pp).
+1. **Verdict & Headline Table:** Gross Illusion vs. Net Realistic vs. identical-window Buy & Hold (OOS Net Return, Fill+Cost Drag in pp, Gross/Net Sharpe, Max Drawdown, Round-Trip Trades / Annualized Turnover, vs. Buy & Hold in pp). Strategies that trail Buy & Hold never read as `Passed OOS` (positive-net laggards are labeled `Trailed B&H` or `Regime-Dependent`).
 2. **IS vs. OOS Stability:** Highlight whether Net Sharpe held up from In-Sample to Out-of-Sample.
 3. **3-Voice Scorecard** (grounded strictly in the CLI numbers):
    - **Bull / Pitch:** Strongest empirical merit (e.g., drawdown reduction or risk-adjusted return).

@@ -6,10 +6,19 @@ import datetime as dt
 
 import pytest
 
-from strategy_audit.data import Bar, MarketData
-from strategy_audit.engine import BacktestError, ExecutionConfig, run_backtest, run_benchmark
-from strategy_audit.presets import list_presets
-from strategy_audit.specs import parse_strategy_dict
+from strategy_audit.data import Bar, MarketData, compute_warmup_calendar_days
+from strategy_audit.engine import (
+    BacktestError,
+    EquitySeries,
+    ExecutionConfig,
+    WindowMetrics,
+    _build_scorecard,
+    _determine_verdict,
+    run_backtest,
+    run_benchmark,
+)
+from strategy_audit.presets import get_preset, list_presets
+from strategy_audit.specs import parse_strategy_dict, required_warmup_bars
 
 
 def _make_overnight_gap_series() -> MarketData:
@@ -171,6 +180,7 @@ def test_all_six_presets_and_benchmark(crypto_market_data: MarketData) -> None:
 
     valid_verdicts = {
         "Passed OOS",
+        "Trailed B&H",
         "Rejected at OOS Gate",
         "Regime-Dependent",
         "Bled Out on Fees",
@@ -178,7 +188,182 @@ def test_all_six_presets_and_benchmark(crypto_market_data: MarketData) -> None:
     }
     for row in bench.rows:
         assert row.verdict in valid_verdicts
+        if row.primary.net_return_pct < row.primary.benchmark_return_pct:
+            assert not row.verdict.lower().startswith("passed")
         assert row.result is not None
         assert row.result.scorecard.pitch
         assert row.result.scorecard.quant_auditor
         assert row.result.scorecard.risk_manager
+
+
+def _make_window_metrics(
+    *,
+    label: str = "OOS",
+    gross_ret: float = 20.0,
+    net_ret: float = 19.0,
+    net_sharpe: float = 0.70,
+    max_dd: float = -10.0,
+    trades: int = 5,
+    time_in_mkt: float = 75.0,
+    bh_ret: float = 30.0,
+    bh_sharpe: float = 0.80,
+    bh_dd: float = -18.0,
+) -> WindowMetrics:
+    return WindowMetrics(
+        label=label,
+        start_date="2024-01-02",
+        end_date="2026-12-01",
+        bars=500,
+        gross_return_pct=gross_ret,
+        net_return_pct=net_ret,
+        fill_cost_drag_pp=net_ret - gross_ret,
+        gross_sharpe=net_sharpe + 0.05,
+        net_sharpe=net_sharpe,
+        max_drawdown_pct=max_dd,
+        gross_max_drawdown_pct=max_dd,
+        annualized_turnover=4.0,
+        round_trip_trades=trades,
+        time_in_market_pct=time_in_mkt,
+        benchmark_return_pct=bh_ret,
+        benchmark_sharpe=bh_sharpe,
+        benchmark_max_drawdown_pct=bh_dd,
+        vs_benchmark_pp=net_ret - bh_ret,
+        beat_benchmark=net_ret > bh_ret,
+        equity_curve=EquitySeries(dates=("2024-01-02", "2026-12-01"), gross=(1.0, 1.2), net=(1.0, 1.19), benchmark=(1.0, 1.3)),
+    )
+
+
+def test_verdict_never_passes_when_trailing_buy_and_hold_and_handles_edge_cases() -> None:
+    is_solid = _make_window_metrics(label="IS", net_ret=40.0, net_sharpe=0.80, bh_ret=35.0)
+
+    # 1. Trailing B&H with strong Sharpe and lower DD must NEVER read as "Passed OOS" -> "Trailed B&H"
+    oos_trailed = _make_window_metrics(
+        gross_ret=22.0, net_ret=21.0, net_sharpe=0.70, max_dd=-10.9, trades=5, bh_ret=38.2, bh_sharpe=0.87, bh_dd=-18.8
+    )
+    assert _determine_verdict("is_oos", is_solid, oos_trailed) == "Trailed B&H"
+
+    # 2. Trailing B&H with <= 1 round-trip trade stays "Regime-Dependent"
+    oos_low_trade = _make_window_metrics(
+        gross_ret=27.3, net_ret=26.9, net_sharpe=0.71, max_dd=-22.8, trades=1, bh_ret=38.2, bh_sharpe=0.87
+    )
+    assert _determine_verdict("is_oos", is_solid, oos_low_trade) == "Regime-Dependent"
+
+    # 3. Trailing B&H with severe IS->OOS Sharpe collapse stays "Regime-Dependent"
+    is_huge = _make_window_metrics(label="IS", net_ret=120.0, net_sharpe=1.50, bh_ret=80.0)
+    oos_collapsed = _make_window_metrics(gross_ret=12.0, net_ret=10.0, net_sharpe=0.40, trades=10, bh_ret=30.0)
+    assert _determine_verdict("is_oos", is_huge, oos_collapsed) == "Regime-Dependent"
+
+    # 4. Trailing B&H with weak IS and OOS Sharpe -> "Rejected at OOS Gate"
+    is_weak = _make_window_metrics(label="IS", net_ret=5.0, net_sharpe=0.20, bh_ret=10.0)
+    oos_weak = _make_window_metrics(gross_ret=3.0, net_ret=2.0, net_sharpe=0.15, trades=8, bh_ret=20.0)
+    assert _determine_verdict("is_oos", is_weak, oos_weak) == "Rejected at OOS Gate"
+
+    # 5. Strictly beating B&H with strong OOS Sharpe and no collapse -> "Passed OOS"
+    oos_beat = _make_window_metrics(gross_ret=45.0, net_ret=42.0, net_sharpe=0.95, trades=6, bh_ret=30.0, bh_sharpe=0.75)
+    assert _determine_verdict("is_oos", is_solid, oos_beat) == "Passed OOS"
+
+    # 6. Beating B&H but with weak OOS Sharpe after strong IS -> "Regime-Dependent" (e.g. BTC sma-200)
+    oos_beat_soft = _make_window_metrics(gross_ret=7.1, net_ret=4.3, net_sharpe=0.21, trades=14, bh_ret=-27.2, bh_sharpe=-0.35)
+    assert _determine_verdict("is_oos", is_solid, oos_beat_soft) == "Regime-Dependent"
+
+    # 7. Equal to B&H (0.0 pp alpha) -> neither "Passed OOS" nor "Trailed B&H"
+    oos_equal = _make_window_metrics(gross_ret=31.0, net_ret=30.0, net_sharpe=0.80, trades=5, bh_ret=30.0, bh_sharpe=0.80)
+    equal_verdict = _determine_verdict("is_oos", is_solid, oos_equal)
+    assert equal_verdict == "Regime-Dependent"
+    assert not equal_verdict.lower().startswith("passed")
+    assert equal_verdict != "Trailed B&H"
+
+    oos_equal_weak = _make_window_metrics(gross_ret=2.0, net_ret=2.0, net_sharpe=0.15, trades=5, bh_ret=2.0, bh_sharpe=0.15)
+    assert _determine_verdict("is_oos", is_weak, oos_equal_weak) == "Rejected at OOS Gate"
+
+    # 8. Zero or negative net return edge cases
+    oos_zero_gross_pos = _make_window_metrics(gross_ret=4.0, net_ret=0.0, net_sharpe=0.0, trades=12, bh_ret=-5.0)
+    assert _determine_verdict("is_oos", is_solid, oos_zero_gross_pos) == "Bled Out on Fees"
+
+    oos_zero_gross_neg = _make_window_metrics(gross_ret=-1.0, net_ret=0.0, net_sharpe=0.0, trades=3, bh_ret=-5.0)
+    assert _determine_verdict("is_oos", is_solid, oos_zero_gross_neg) == "Rejected at OOS Gate"
+
+    oos_neg = _make_window_metrics(gross_ret=-3.0, net_ret=-5.0, net_sharpe=-0.25, trades=10, bh_ret=-20.0)
+    assert _determine_verdict("is_oos", is_solid, oos_neg) == "Rejected at OOS Gate"
+
+    # 9. Never invested -> "Rejected at OOS Gate"
+    oos_idle = _make_window_metrics(gross_ret=0.0, net_ret=0.0, net_sharpe=0.0, trades=0, time_in_mkt=0.0, bh_ret=-10.0)
+    assert _determine_verdict("is_oos", is_solid, oos_idle) == "Rejected at OOS Gate"
+
+    # 10. Full-sample mode -> "Full-Sample Unvalidated"
+    assert _determine_verdict("full_sample_unvalidated", None, None) == "Full-Sample Unvalidated"
+
+    # 11. Risk Manager scorecard explicitly explains "Trailed B&H"
+    sc = _build_scorecard(get_preset("sma-200"), "SPY", "is_oos", is_solid, oos_trailed, oos_trailed, "Trailed B&H")
+    assert "trailed passive Buy & Hold" in sc.risk_manager
+
+
+def test_pre_start_warmup_readies_indicators_on_day_one_without_distorting_window() -> None:
+    """Warmup bars before eval_start ready 200/252d indicators on day 1 without shifting B&H or IS/OOS."""
+    d0 = dt.date(2020, 1, 1)
+    bars: list[Bar] = []
+    price = 100.0
+    for i in range(500):
+        d = (d0 + dt.timedelta(days=i)).isoformat()
+        o = price
+        c = price * 1.0015  # steady upward trend so close > sma200 and roc252 > 0
+        bars.append(Bar(date=d, open=o, high=c * 1.002, low=o * 0.998, close=c, volume=10_000.0))
+        price = c
+
+    eval_idx = 260
+    eval_start = bars[eval_idx].date
+
+    md_warm = MarketData(
+        symbol="UP",
+        canonical_symbol="UP",
+        asset_class="equity",
+        source="csv",
+        bars=tuple(bars),
+        eval_start_date=eval_start,
+    )
+    md_cold = MarketData(
+        symbol="UP",
+        canonical_symbol="UP",
+        asset_class="equity",
+        source="csv",
+        bars=tuple(bars[eval_idx:]),
+    )
+
+    for slug in ("sma-200", "dual-momentum"):
+        spec = get_preset(slug)
+        assert required_warmup_bars(spec) >= 200
+
+        res_warm = run_backtest(spec, md_warm, ExecutionConfig(slippage_bps=3.0, fee_bps=2.0))
+        res_cold = run_backtest(spec, md_cold, ExecutionConfig(slippage_bps=3.0, fee_bps=2.0))
+
+        # Evaluation window dates, bar counts, and B&H return must be identical with and without warmup
+        assert res_warm.full_metrics.start_date == eval_start
+        assert res_warm.full_metrics.end_date == bars[-1].date
+        assert res_warm.full_metrics.bars == len(bars) - eval_idx == res_cold.full_metrics.bars
+        assert res_warm.full_metrics.equity_curve.dates[0] == eval_start
+        assert res_warm.full_metrics.benchmark_return_pct == pytest.approx(
+            res_cold.full_metrics.benchmark_return_pct, rel=1e-9
+        )
+
+        # IS/OOS split operates strictly over the evaluation window (zero warmup leakage)
+        assert res_warm.is_metrics is not None and res_warm.oos_metrics is not None
+        assert res_warm.is_metrics.start_date == eval_start
+        assert res_warm.is_metrics.bars + res_warm.oos_metrics.bars == res_warm.full_metrics.bars
+        assert res_warm.is_metrics.start_date == res_cold.is_metrics.start_date  # type: ignore[union-attr]
+        assert res_warm.oos_metrics.start_date == res_cold.oos_metrics.start_date  # type: ignore[union-attr]
+
+        # Exact IS * OOS compounding equals Full-Sample
+        is_net = 1.0 + res_warm.is_metrics.net_return_pct / 100.0
+        oos_net = 1.0 + res_warm.oos_metrics.net_return_pct / 100.0
+        full_net = 1.0 + res_warm.full_metrics.net_return_pct / 100.0
+        assert is_net * oos_net == pytest.approx(full_net, rel=1e-6)
+
+        # With pre-start warmup, strategy is invested on day 1 instead of sitting in cash
+        assert res_warm.full_metrics.time_in_market_pct == pytest.approx(100.0, abs=1e-6)
+        assert res_cold.full_metrics.time_in_market_pct < 25.0
+        assert res_warm.full_metrics.net_return_pct > res_cold.full_metrics.net_return_pct
+
+    # Warmup calendar conversion sanity check
+    assert compute_warmup_calendar_days(254, "equity") >= 400
+    assert compute_warmup_calendar_days(254, "crypto") >= 254
+    assert compute_warmup_calendar_days(0, "equity") == 0
