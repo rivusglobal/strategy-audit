@@ -14,7 +14,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from strategy_audit import DISCLOSURE, RIVUS_LINKS
+from strategy_audit import DISCLOSURE, PASS_VERDICT, RANDOM_PRICE_NOTE, RIVUS_LINKS
 from strategy_audit.engine import AuditResult, BenchmarkResult, BenchmarkRow, WindowMetrics
 
 # Rivus editorial dark charcoal palette (no gradients, no neon glows)
@@ -53,7 +53,7 @@ def _fmt_source_label(source: str) -> str:
 
 def _verdict_color(verdict: str) -> str:
     v = verdict.lower()
-    if "passed" in v:
+    if v == PASS_VERDICT.lower():
         return GREEN_HEX
     if "rejected" in v or "bled out" in v:
         return RED_HEX
@@ -64,7 +64,7 @@ def _verdict_color(verdict: str) -> str:
 
 def _verdict_rich_style(verdict: str) -> str:
     v = verdict.lower()
-    if "passed" in v:
+    if v == PASS_VERDICT.lower():
         return "bold green"
     if "rejected" in v or "bled out" in v:
         return "bold red"
@@ -169,6 +169,8 @@ def render_benchmark_markdown(result: BenchmarkResult) -> str:
 
     lines.extend(
         [
+            "",
+            RANDOM_PRICE_NOTE,
             "",
             f"> **{DISCLOSURE}**  ",
             f"> {result.execution_summary}  ",
@@ -342,6 +344,7 @@ def render_benchmark_terminal(result: BenchmarkResult, console: Console | None =
         )
 
     con.print(tbl)
+    con.print(RANDOM_PRICE_NOTE)
     con.print(f"[dim]{result.execution_summary}[/dim]")
     con.print(f"[bold dim]{DISCLOSURE}[/bold dim]")
     con.print(
@@ -901,8 +904,8 @@ def render_benchmark_card(result: BenchmarkResult, output_path: str | Path) -> P
     )
     draw.text((32, 80), _fit_text(draw, sub, fonts.sans(13), CARD_WIDTH - 64), font=fonts.sans(13), fill=MUTED_HEX)
 
-    # --- Table Card (y: 110..502) ---
-    tx0, ty0, tx1, ty1 = 32, 110, CARD_WIDTH - 32, 502
+    # --- Table Card (y: 110..494) ---
+    tx0, ty0, tx1, ty1 = 32, 110, CARD_WIDTH - 32, 494
     draw.rounded_rectangle([tx0, ty0, tx1, ty1], radius=8, fill=SURFACE_HEX, outline=BORDER_HEX, width=1)
 
     # Table header row
@@ -1006,20 +1009,22 @@ def render_benchmark_card(result: BenchmarkResult, output_path: str | Path) -> P
             align_right=True,
         )
 
-    # --- Summary Strip (y: 514..560) ---
-    sy0, sy1 = 514, 560
+    draw.text((32, 498), RANDOM_PRICE_NOTE, font=fonts.sans(12), fill=MUTED_HEX)
+
+    # --- Summary Strip (y: 518..562) ---
+    sy0, sy1 = 518, 562
     draw.rounded_rectangle([32, sy0, CARD_WIDTH - 32, sy1], radius=8, fill=SURFACE_HEX, outline=BORDER_HEX, width=1)
 
     best_row = max(result.rows, key=lambda r: r.primary.net_return_pct)
     avg_drag = sum(r.primary.fill_cost_drag_pp for r in result.rows) / len(result.rows)
-    passed_cnt = sum(1 for r in result.rows if r.verdict == "Passed OOS")
+    passed_cnt = sum(1 for r in result.rows if r.verdict == PASS_VERDICT)
     beat_cnt = sum(1 for r in result.rows if r.primary.beat_benchmark)
 
     summary_items = [
         ("BEST NET", f"{best_row.slug} ({_fmt_pct(best_row.primary.net_return_pct)})", GREEN_HEX if best_row.primary.net_return_pct >= 0 else RED_HEX),
         ("AVG FILL+COST DRAG", _fmt_pp(avg_drag), RED_HEX if avg_drag < 0 else GREEN_HEX),
         ("BEAT BUY & HOLD", f"{beat_cnt} / {len(result.rows)}", GREEN_HEX if beat_cnt > 0 else MUTED_HEX),
-        ("PASSED OOS GATE", f"{passed_cnt} / {len(result.rows)}", GREEN_HEX if passed_cnt > 0 else AMBER_HEX),
+        ("MET ALL 3 CHECKS", f"{passed_cnt} / {len(result.rows)}", GREEN_HEX if passed_cnt > 0 else AMBER_HEX),
     ]
     seg_w = (CARD_WIDTH - 64) // len(summary_items)
     for i, (k_lbl, v_lbl, v_col) in enumerate(summary_items):
