@@ -60,10 +60,12 @@ strategy-audit benchmark --symbol SPY --card assets/benchmark-spy.png
 | `vol-target-trend` — Volatility-Targeted 50/200 Moving Average Trend | +15.7% | +13.5% | -2.2 pp | 0.46 | -15.5% | 1 | -24.7 pp | **Regime-Dependent** |
 | **SPY Buy & Hold** | +38.2% | +38.2% | — | 0.87 | -18.8% | — | — | **Benchmark** |
 
+Some rules pass on random prices too, so a pass is not proof of an edge.
+
 > **Simulated Historical & Paper-Trading Research — Not Investment Advice**  
 > Bar T+1 open fills | Slippage: 5 bps/side | Fee: 2 bps/side | IS: 2019-01-02..2024-07-29 | OOS: 2024-07-30..2026-12-21 (602 OOS bars, Yahoo Finance split/dividend-adjusted daily bars)
 
-Notice `rsi-macd`: on frictionless Bar `T` close fills it looks `+6.8%` profitable, but across 39 OOS round-trips, Bar `T+1` open fills plus 5 bps slippage and 2 bps fee per side create `-12.3 pp` of drag — flipping it to `-5.5%` net (**Bled Out on Fees**). Meanwhile, `sma-200`, `breakout-20`, and `mean-reversion-z` stay net positive but lag passive `SPY` Buy & Hold (`+38.2%`), so they are labeled **Trailed B&H** rather than **Passed OOS**.
+Notice `rsi-macd`: on frictionless Bar `T` close fills it looks `+6.8%` profitable, but across 39 OOS round-trips, Bar `T+1` open fills plus 5 bps slippage and 2 bps fee per side create `-12.3 pp` of drag — flipping it to `-5.5%` net (**Bled Out on Fees**). Meanwhile, `sma-200`, `breakout-20`, and `mean-reversion-z` stay net positive but lag passive `SPY` Buy & Hold (`+38.2%`), so they are labeled **Trailed B&H** rather than **Beat B&H in this window**.
 
 ---
 
@@ -120,7 +122,7 @@ entry:
 - Real public daily OHLCV bars from Yahoo Finance (split/dividend adjusted) and Binance Vision (`data-api.binance.vision`), cached in `~/.cache/strategy-audit/` (`--no-cache` to bypass), or completely offline from your own CSV via `--data prices.csv` (`date`/`timestamp`, `open`, `high`, `low`, `close`, optional `adj close`/`volume`). Never fabricates synthetic prices.
 - Automatic causal pre-start warmup before `--start` so 200/252-day indicators are ready on day 1 while returns, drawdowns, IS/OOS splits, and Buy & Hold stay strictly scoped to `--start`..`--end`.
 - Signal evaluation strictly on Bar `T` close; Gross Illusion (Bar `T` close, 0 bps) vs. Net Realistic (Bar `T+1` open + explicit slippage & fees).
-- Chronological 70/30 IS/OOS split (or `--oos-start YYYY-MM-DD`; `--full-sample` is explicitly tagged `Full-Sample Unvalidated`), with strict OOS verdicts (`Passed OOS` requires beating Buy & Hold; positive-net laggards are labeled `Trailed B&H`).
+- Chronological 70/30 IS/OOS split (or `--oos-start YYYY-MM-DD`; `--full-sample` is explicitly tagged `Full-Sample Unvalidated`), with strict OOS verdicts (`Beat B&H in this window` requires beating Buy & Hold, net Sharpe of at least 0.5 and no in-sample to out-of-sample Sharpe collapse; positive-net laggards are labeled `Trailed B&H`).
 
 **Not modeled in local daily v1:**
 - Intraday / tick / order-book execution, overnight stop-loss gaps, or partial fills.
@@ -131,7 +133,7 @@ entry:
 
 ## Go Further with Rivus
 
-When a hypothesis survives your local daily OOS gate — or when you want to test ideas in the browser or scale to full multi-year intraday & live paper trading:
+When a rule beats Buy & Hold in your local test window — or when you want to test ideas in the browser or scale to full multi-year intraday & live paper trading:
 
 - **[Live Backtest Playground](https://rivus.global/playground/) (`$0` Free tier — permanent, no credit card):** Compile plain-English trading hunches into inspectable Rivus specs and run up to **5 daily backtests/month** with a 1-year daily lookback across US equities/ETFs and spot BTC/ETH.
 - **[Rivus Cloud](https://app.rivus.global) & [Rivus MCP Plugin](https://github.com/rivusglobal/rivus-mcp-plugin) (Basic `$39/mo+`):** Connect Claude Code / Cursor / Codex to `https://mcp.rivus.global/mcp` (1,000+ hosted MCP calls/mo) and unlock full multi-year history, OKX crypto perpetuals (funding-aware), Polymarket 5s bars, multi-asset portfolio simulation, Self-Evolving Autoresearch, and paper/live trading engines.

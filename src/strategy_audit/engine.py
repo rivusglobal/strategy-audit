@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
-from strategy_audit import DISCLOSURE, RIVUS_LINKS
+from strategy_audit import DISCLOSURE, RIVUS_LINKS, PASS_VERDICT, RANDOM_PRICE_NOTE
 from strategy_audit.data import MarketData
 from strategy_audit.specs import (
     StrategySpec,
@@ -241,6 +241,7 @@ class BenchmarkResult:
                 "summary": self.execution_summary,
             },
             "rows": [r.to_dict() for r in self.rows],
+            "rows_note": RANDOM_PRICE_NOTE,
             "benchmark": self.benchmark_row.to_dict(),
             "links": RIVUS_LINKS,
         }
@@ -466,12 +467,12 @@ def _determine_verdict(
     is_sharpe = is_m.net_sharpe if is_m is not None else 0.0
     no_collapse = is_sharpe <= 0.0 or oos_m.net_sharpe >= 0.4 * is_sharpe
 
-    # A strategy that trails Buy & Hold must NEVER read as "Passed OOS".
-    # Passing OOS requires strictly beating Buy & Hold with strong OOS Sharpe
+    # A strategy that trails Buy & Hold must NEVER read as PASS_VERDICT.
+    # That verdict requires strictly beating Buy & Hold with strong OOS Sharpe
     # and without severe IS->OOS decay.
     if oos_m.net_return_pct > oos_m.benchmark_return_pct:
         if oos_m.net_sharpe >= 0.5 and no_collapse:
-            return "Passed OOS"
+            return PASS_VERDICT
         if oos_m.net_sharpe >= 0.25 or is_sharpe >= 0.5:
             return "Regime-Dependent"
         return "Rejected at OOS Gate"
@@ -552,8 +553,8 @@ def _build_scorecard(
         )
 
     # 3. Risk Manager voice
-    if verdict == "Passed OOS":
-        action = "Survived local OOS gate — test multi-asset & intraday depth next."
+    if verdict == PASS_VERDICT:
+        action = "Beat Buy & Hold in this window only — test other assets, windows & intraday depth next."
     elif verdict == "Trailed B&H":
         action = "Positive net return, but trailed passive Buy & Hold — refine entries or evaluate drawdown trade-off."
     elif verdict == "Bled Out on Fees":

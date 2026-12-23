@@ -6,6 +6,9 @@ __version__ = "0.1.0"
 
 DISCLOSURE = "Simulated Historical & Paper-Trading Research — Not Investment Advice"
 
+PASS_VERDICT = "Beat B&H in this window"
+RANDOM_PRICE_NOTE = "Some rules pass on random prices too, so a pass is not proof of an edge."
+
 RIVUS_LINKS: dict[str, str] = {
     "playground": "https://rivus.global/playground/",
     "research_hub": "https://rivus.global/research/",
@@ -18,4 +21,4 @@ RIVUS_LINKS: dict[str, str] = {
     "mcp_endpoint": "https://mcp.rivus.global/mcp",
 }
 
-__all__ = ["__version__", "DISCLOSURE", "RIVUS_LINKS"]
+__all__ = ["__version__", "DISCLOSURE", "PASS_VERDICT", "RANDOM_PRICE_NOTE", "RIVUS_LINKS"]

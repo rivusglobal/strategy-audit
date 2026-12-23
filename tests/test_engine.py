@@ -179,7 +179,7 @@ def test_all_six_presets_and_benchmark(crypto_market_data: MarketData) -> None:
     assert bench.benchmark_row.is_benchmark is True
 
     valid_verdicts = {
-        "Passed OOS",
+        "Beat B&H in this window",
         "Trailed B&H",
         "Rejected at OOS Gate",
         "Regime-Dependent",
@@ -189,7 +189,7 @@ def test_all_six_presets_and_benchmark(crypto_market_data: MarketData) -> None:
     for row in bench.rows:
         assert row.verdict in valid_verdicts
         if row.primary.net_return_pct < row.primary.benchmark_return_pct:
-            assert not row.verdict.lower().startswith("passed")
+            assert row.verdict != "Beat B&H in this window"
         assert row.result is not None
         assert row.result.scorecard.pitch
         assert row.result.scorecard.quant_auditor
@@ -236,7 +236,7 @@ def _make_window_metrics(
 def test_verdict_never_passes_when_trailing_buy_and_hold_and_handles_edge_cases() -> None:
     is_solid = _make_window_metrics(label="IS", net_ret=40.0, net_sharpe=0.80, bh_ret=35.0)
 
-    # 1. Trailing B&H with strong Sharpe and lower DD must NEVER read as "Passed OOS" -> "Trailed B&H"
+    # 1. Trailing B&H with strong Sharpe and lower DD must NEVER read as "Beat B&H in this window" -> "Trailed B&H"
     oos_trailed = _make_window_metrics(
         gross_ret=22.0, net_ret=21.0, net_sharpe=0.70, max_dd=-10.9, trades=5, bh_ret=38.2, bh_sharpe=0.87, bh_dd=-18.8
     )
@@ -258,19 +258,19 @@ def test_verdict_never_passes_when_trailing_buy_and_hold_and_handles_edge_cases(
     oos_weak = _make_window_metrics(gross_ret=3.0, net_ret=2.0, net_sharpe=0.15, trades=8, bh_ret=20.0)
     assert _determine_verdict("is_oos", is_weak, oos_weak) == "Rejected at OOS Gate"
 
-    # 5. Strictly beating B&H with strong OOS Sharpe and no collapse -> "Passed OOS"
+    # 5. Strictly beating B&H with strong OOS Sharpe and no collapse -> "Beat B&H in this window"
     oos_beat = _make_window_metrics(gross_ret=45.0, net_ret=42.0, net_sharpe=0.95, trades=6, bh_ret=30.0, bh_sharpe=0.75)
-    assert _determine_verdict("is_oos", is_solid, oos_beat) == "Passed OOS"
+    assert _determine_verdict("is_oos", is_solid, oos_beat) == "Beat B&H in this window"
 
     # 6. Beating B&H but with weak OOS Sharpe after strong IS -> "Regime-Dependent" (e.g. BTC sma-200)
     oos_beat_soft = _make_window_metrics(gross_ret=7.1, net_ret=4.3, net_sharpe=0.21, trades=14, bh_ret=-27.2, bh_sharpe=-0.35)
     assert _determine_verdict("is_oos", is_solid, oos_beat_soft) == "Regime-Dependent"
 
-    # 7. Equal to B&H (0.0 pp alpha) -> neither "Passed OOS" nor "Trailed B&H"
+    # 7. Equal to B&H (0.0 pp alpha) -> neither "Beat B&H in this window" nor "Trailed B&H"
     oos_equal = _make_window_metrics(gross_ret=31.0, net_ret=30.0, net_sharpe=0.80, trades=5, bh_ret=30.0, bh_sharpe=0.80)
     equal_verdict = _determine_verdict("is_oos", is_solid, oos_equal)
     assert equal_verdict == "Regime-Dependent"
-    assert not equal_verdict.lower().startswith("passed")
+    assert equal_verdict != "Beat B&H in this window"
     assert equal_verdict != "Trailed B&H"
 
     oos_equal_weak = _make_window_metrics(gross_ret=2.0, net_ret=2.0, net_sharpe=0.15, trades=5, bh_ret=2.0, bh_sharpe=0.15)

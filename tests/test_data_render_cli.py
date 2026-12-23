@@ -9,7 +9,7 @@ import pytest
 from PIL import Image, ImageDraw
 from rich.console import Console
 
-from strategy_audit import DISCLOSURE
+from strategy_audit import DISCLOSURE, PASS_VERDICT, RANDOM_PRICE_NOTE
 from strategy_audit.cli import build_parser, main as cli_main
 from strategy_audit.data import (
     DataFetchError,
@@ -232,7 +232,7 @@ def test_cli_presets_init_spec_and_lookahead_exit_code(tmp_path: Path, capsys) -
 
 
 def test_verdict_colors_and_styles_include_trailed_bh() -> None:
-    assert _verdict_color("Passed OOS") == GREEN_HEX
+    assert _verdict_color("Beat B&H in this window") == GREEN_HEX
     assert _verdict_color("Trailed B&H") == AMBER_HEX
     assert _verdict_color("Regime-Dependent") == AMBER_HEX
     assert _verdict_color("Bled Out on Fees") == RED_HEX
@@ -349,3 +349,15 @@ def test_csv_adj_close_scaling_and_validation_errors(equity_market_data: MarketD
     # Empty date range
     with pytest.raises(DataFetchError, match="no bars in requested date range"):
         load_csv_market_data(adj_csv, start="2099-01-01")
+
+
+def test_pass_label_and_random_price_note(equity_market_data: MarketData) -> None:
+    assert PASS_VERDICT == "Beat B&H in this window"
+    bench = run_benchmark(list_presets(), equity_market_data)
+    md = render_benchmark_markdown(bench).splitlines()
+    last_row = max(i for i, line in enumerate(md) if line.startswith("|"))
+    assert md[last_row + 2] == RANDOM_PRICE_NOTE
+    assert json.loads(render_benchmark_json(bench))["rows_note"] == RANDOM_PRICE_NOTE
+    console = Console(width=200, record=True)
+    render_benchmark_terminal(bench, console)
+    assert RANDOM_PRICE_NOTE in console.export_text()
