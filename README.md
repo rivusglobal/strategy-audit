@@ -69,16 +69,20 @@ Notice `rsi-macd`: on frictionless Bar `T` close fills it looks `+6.8%` profitab
 
 ---
 
-## Single-Strategy Receipt Card: 200-Day SMA on BTC-USD
+## Single Strategy: 200-Day SMA on BTC-USD
 
 ```bash
-strategy-audit run sma-200 --symbol BTC-USD --card assets/audit-btc-sma200.png
+strategy-audit run sma-200 --symbol BTC-USD --card audit-btc-sma200.png
 ```
 
-![200-Day Moving Average Trend Filter on BTC-USD Receipt Card](assets/audit-btc-sma200.png)
+| 200-Day SMA on BTC-USD | Gross | Net | Fill+Cost Drag | Net Sharpe | Max DD | vs B&H |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Out-of-sample | +7.1% | **+4.3%** | -2.9 pp | 0.21 | -31.7% | **+31.5 pp** |
+| `BTC-USD` Buy & Hold, out-of-sample | — | -27.2% | — | — | -65.4% | — |
+| In-sample | — | +354.7% | — | 0.83 | -64.0% | — |
 
-- **OOS Window (`2024-07-25` to `2026-12-13`, 872 Binance daily bars):** `+7.1%` Gross Illusion vs. **`+4.3%` Net Realistic** (`-2.9 pp` drag across 14 OOS round-trips / `11.3x/yr` turnover), outperforming identical-window `BTC-USD` Buy & Hold (`-27.2%`) by **`+31.5 pp`** and cutting max drawdown from `-65.4%` to `-31.7%`.
-- **In-Sample (`2019-01-01` to `2024-07-24`):** `+354.7%` Net (`0.83` Net Sharpe, `-64.0%` Max DD) vs. OOS `0.21` Net Sharpe → **Regime-Dependent**.
+- **Windows:** out-of-sample `2024-07-25` to `2026-12-13` (872 Binance daily bars, 14 round-trips, `11.3x/yr` turnover); in-sample `2019-01-01` to `2024-07-24`.
+- **Verdict:** **Regime-Dependent**, given the Sharpe drop from in-sample to out-of-sample.
 - **Execution Parameters:** `Bar T+1 open fills | Slippage: 5 bps/side | Fee: 5 bps/side` | *Simulated Historical & Paper-Trading Research — Not Investment Advice*.
 
 ---
