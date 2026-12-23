@@ -9,6 +9,7 @@ Never fabricates synthetic data: raises DataFetchError loudly if data cannot be 
 
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import json
 import math
@@ -87,8 +88,9 @@ class MarketData:
     symbol: str
     canonical_symbol: str
     asset_class: str  # "equity" or "crypto"
-    source: str  # "yahoo" or "binance"
+    source: str  # "yahoo", "binance", or "csv"
     bars: tuple[Bar, ...]
+    eval_start_date: str | None = None
 
     @property
     def annualization_factor(self) -> int:
@@ -380,13 +382,215 @@ def _save_cache(path: Path, data: MarketData) -> None:
         pass
 
 
+def compute_warmup_calendar_days(warmup_bars: int, asset_class: str) -> int:
+    """Convert required trading-bar lookback into calendar days for pre-start fetching."""
+    if warmup_bars <= 0:
+        return 0
+    if asset_class == "crypto":
+        return warmup_bars + 15
+    # Equities have ~252 trading days per 365 calendar days (~1.45x); 1.6x + 15d covers holidays safely.
+    return max(30, int(math.ceil(warmup_bars * 1.6)) + 15)
+
+
+def _normalize_csv_header(raw: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", raw.strip().lower()).strip("_")
+
+
+def _parse_csv_date(raw: str, row_num: int, path: Path) -> str:
+    val = raw.strip()
+    if not val:
+        raise DataFetchError(f"Empty date on CSV row {row_num} in '{path}'.")
+    # ISO date or ISO datetime prefix (YYYY-MM-DD...)
+    if len(val) >= 10 and val[4] == "-" and val[7] == "-":
+        date_part = val[:10]
+        if len(val) == 10 or val[10] in {"T", "t", " "}:
+            try:
+                return dt.date.fromisoformat(date_part).isoformat()
+            except ValueError as exc:
+                raise DataFetchError(
+                    f"Invalid date '{val}' on CSV row {row_num} in '{path}'. Expected YYYY-MM-DD."
+                ) from exc
+    # Unix epoch seconds or milliseconds
+    try:
+        num = float(val)
+    except ValueError as exc:
+        raise DataFetchError(
+            f"Invalid date '{val}' on CSV row {row_num} in '{path}'. Expected YYYY-MM-DD or Unix timestamp."
+        ) from exc
+    if not math.isfinite(num):
+        raise DataFetchError(f"Non-finite timestamp '{val}' on CSV row {row_num} in '{path}'.")
+    ts_sec = num / 1000.0 if abs(num) >= 1e11 else num
+    try:
+        return dt.datetime.fromtimestamp(ts_sec, tz=dt.timezone.utc).date().isoformat()
+    except (OverflowError, OSError, ValueError) as exc:
+        raise DataFetchError(
+            f"Out-of-range timestamp '{val}' on CSV row {row_num} in '{path}'."
+        ) from exc
+
+
+def load_csv_market_data(
+    csv_path: str | Path,
+    symbol: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
+) -> MarketData:
+    """Load daily OHLCV bars from a local CSV file with strict validation.
+
+    Rows before `start` are retained as causal pre-start warmup bars, while
+    `eval_start_date` marks where evaluation metrics and Buy & Hold begin.
+    """
+    path = Path(csv_path)
+    if not path.is_file():
+        raise DataFetchError(f"CSV data file not found: '{path}'.")
+
+    start_iso = _parse_iso_date(start, "start").isoformat() if start else None
+    end_iso = _parse_iso_date(end, "end").isoformat() if end else None
+    if start_iso and end_iso and end_iso <= start_iso:
+        raise DataFetchError(f"End date ({end_iso}) must be after start date ({start_iso}).")
+
+    try:
+        with path.open("r", encoding="utf-8-sig", newline="") as fh:
+            reader = csv.DictReader(fh)
+            if not reader.fieldnames:
+                raise DataFetchError(f"CSV file '{path}' is empty or missing a header row.")
+
+            norm_to_raw: dict[str, str] = {}
+            for raw_hdr in reader.fieldnames:
+                if raw_hdr is None:
+                    continue
+                norm = _normalize_csv_header(raw_hdr)
+                if norm and norm not in norm_to_raw:
+                    norm_to_raw[norm] = raw_hdr
+
+            date_col = next(
+                (norm_to_raw[c] for c in ("date", "timestamp", "datetime", "time") if c in norm_to_raw),
+                None,
+            )
+            open_col = norm_to_raw.get("open")
+            high_col = norm_to_raw.get("high")
+            low_col = norm_to_raw.get("low")
+            close_col = norm_to_raw.get("close")
+            adj_col = next(
+                (norm_to_raw[c] for c in ("adj_close", "adjclose", "adjusted_close") if c in norm_to_raw),
+                None,
+            )
+            vol_col = next((norm_to_raw[c] for c in ("volume", "vol") if c in norm_to_raw), None)
+
+            missing: list[str] = []
+            if date_col is None:
+                missing.append("date/timestamp")
+            for req_name, req_col in (("open", open_col), ("high", high_col), ("low", low_col), ("close", close_col)):
+                if req_col is None:
+                    missing.append(req_name)
+            if missing:
+                found = ", ".join(h for h in reader.fieldnames if h)
+                raise DataFetchError(
+                    f"CSV '{path}' missing required column(s): {', '.join(missing)}. Found columns: {found}"
+                )
+
+            assert date_col and open_col and high_col and low_col and close_col
+            by_date: dict[str, Bar] = {}
+            for row_num, row in enumerate(reader, start=2):
+                if not any((v or "").strip() for v in row.values() if isinstance(v, str)):
+                    continue
+                bar_date = _parse_csv_date(str(row.get(date_col) or ""), row_num, path)
+                if bar_date in by_date:
+                    raise DataFetchError(
+                        f"Duplicate date '{bar_date}' on CSV row {row_num} in '{path}'. Dates must be unique."
+                    )
+
+                raw_o = (row.get(open_col) or "").strip()
+                raw_h = (row.get(high_col) or "").strip()
+                raw_l = (row.get(low_col) or "").strip()
+                raw_c = (row.get(close_col) or "").strip()
+                for col_label, raw_val in (("open", raw_o), ("high", raw_h), ("low", raw_l), ("close", raw_c)):
+                    if not _is_valid_price(raw_val):
+                        raise DataFetchError(
+                            f"Invalid {col_label} value '{raw_val}' on CSV row {row_num} ({bar_date}) in '{path}'."
+                        )
+
+                o_f, h_f, l_f, c_f = float(raw_o), float(raw_h), float(raw_l), float(raw_c)
+                ratio = 1.0
+                if adj_col is not None:
+                    raw_adj = (row.get(adj_col) or "").strip()
+                    if raw_adj:
+                        if not _is_valid_price(raw_adj):
+                            raise DataFetchError(
+                                f"Invalid adj close value '{raw_adj}' on CSV row {row_num} ({bar_date}) in '{path}'."
+                            )
+                        adj_f = float(raw_adj)
+                        ratio = adj_f / c_f
+                        if not (math.isfinite(ratio) and ratio > 0.0):
+                            ratio = 1.0
+
+                v_f = 0.0
+                if vol_col is not None:
+                    raw_vol = (row.get(vol_col) or "").strip()
+                    if raw_vol:
+                        try:
+                            v_f = float(raw_vol)
+                        except ValueError as exc:
+                            raise DataFetchError(
+                                f"Invalid volume value '{raw_vol}' on CSV row {row_num} ({bar_date}) in '{path}'."
+                            ) from exc
+                        if not math.isfinite(v_f) or v_f < 0.0:
+                            raise DataFetchError(
+                                f"Invalid volume value '{raw_vol}' on CSV row {row_num} ({bar_date}) in '{path}'."
+                            )
+
+                by_date[bar_date] = Bar(
+                    date=bar_date,
+                    open=o_f * ratio,
+                    high=h_f * ratio,
+                    low=l_f * ratio,
+                    close=c_f * ratio,
+                    volume=v_f,
+                )
+    except OSError as exc:
+        raise DataFetchError(f"Unable to read CSV file '{path}': {exc}") from exc
+
+    if not by_date:
+        raise DataFetchError(f"CSV file '{path}' contains no OHLCV price rows.")
+
+    all_bars = [by_date[d] for d in sorted(by_date)]
+    if end_iso is not None:
+        all_bars = [b for b in all_bars if b.date <= end_iso]
+
+    eval_bars = [b for b in all_bars if start_iso is None or b.date >= start_iso]
+    if not eval_bars:
+        rng = f"{start_iso or 'start'} to {end_iso or 'end'}"
+        raise DataFetchError(f"CSV '{path}' contains no bars in requested date range ({rng}).")
+    if len(eval_bars) < MIN_BARS_REQUIRED:
+        raise DataFetchError(
+            f"CSV '{path}' has only {len(eval_bars)} bars in evaluation range "
+            f"(minimum {MIN_BARS_REQUIRED} required)."
+        )
+
+    raw_sym = (symbol.strip() if symbol and symbol.strip() else path.stem.strip()) or "CSV"
+    canonical, asset_class, _ = classify_symbol(raw_sym)
+
+    return MarketData(
+        symbol=raw_sym.upper(),
+        canonical_symbol=canonical,
+        asset_class=asset_class,
+        source="csv",
+        bars=tuple(all_bars),
+        eval_start_date=start_iso,
+    )
+
+
 def fetch_market_data(
     symbol: str,
     start: str = "2019-01-01",
     end: str | None = None,
     no_cache: bool = False,
+    warmup_bars: int = 0,
 ) -> MarketData:
-    """Fetch real daily OHLCV market data for an equity, ETF, or crypto symbol."""
+    """Fetch real daily OHLCV market data for an equity, ETF, or crypto symbol.
+
+    When `warmup_bars > 0`, fetches additional pre-start bars so rolling indicators
+    are warmed up on day 1 of the requested `start`..`end` evaluation window.
+    """
     start_d = _parse_iso_date(start, "start")
     end_d = _parse_iso_date(end, "end") if end else dt.datetime.now(tz=dt.timezone.utc).date()
     if end_d <= start_d:
@@ -396,11 +600,24 @@ def fetch_market_data(
     end_iso = end_d.isoformat()
     canonical, asset_class, binance_pair = classify_symbol(symbol)
 
-    cpath = _cache_path(canonical, start_iso, end_iso)
+    warmup_days = compute_warmup_calendar_days(warmup_bars, asset_class)
+    fetch_start_iso = (start_d - dt.timedelta(days=warmup_days)).isoformat() if warmup_days > 0 else start_iso
+    eval_start_date = start_iso if warmup_days > 0 else None
+
+    cpath = _cache_path(canonical, fetch_start_iso, end_iso)
     if not no_cache:
         cached = _load_cache(cpath)
         if cached is not None:
-            return cached
+            eval_count = sum(1 for b in cached.bars if b.date >= start_iso)
+            if eval_count >= MIN_BARS_REQUIRED:
+                return MarketData(
+                    symbol=cached.symbol,
+                    canonical_symbol=cached.canonical_symbol,
+                    asset_class=cached.asset_class,
+                    source=cached.source,
+                    bars=cached.bars,
+                    eval_start_date=eval_start_date,
+                )
 
     errors: list[str] = []
     bars: list[Bar] = []
@@ -408,28 +625,32 @@ def fetch_market_data(
 
     if asset_class == "crypto" and binance_pair:
         try:
-            bars = fetch_binance_bars(binance_pair, start_iso, end_iso)
+            bars = fetch_binance_bars(binance_pair, fetch_start_iso, end_iso)
             source = "binance"
         except DataFetchError as exc:
             errors.append(f"Binance Vision ({binance_pair}): {exc}")
 
-        if len(bars) < MIN_BARS_REQUIRED:
+        if sum(1 for b in bars if b.date >= start_iso) < MIN_BARS_REQUIRED:
             if bars:
-                errors.append(f"Binance Vision ({binance_pair}): returned only {len(bars)} bars.")
+                errors.append(
+                    f"Binance Vision ({binance_pair}): returned only "
+                    f"{sum(1 for b in bars if b.date >= start_iso)} bars in evaluation window."
+                )
             try:
-                bars = fetch_yahoo_bars(canonical, start_iso, end_iso)
+                bars = fetch_yahoo_bars(canonical, fetch_start_iso, end_iso)
                 source = "yahoo"
             except DataFetchError as exc:
                 errors.append(f"Yahoo Finance ({canonical}): {exc}")
     else:
         try:
-            bars = fetch_yahoo_bars(canonical, start_iso, end_iso)
+            bars = fetch_yahoo_bars(canonical, fetch_start_iso, end_iso)
             source = "yahoo"
         except DataFetchError as exc:
             errors.append(f"Yahoo Finance ({canonical}): {exc}")
 
-    if len(bars) < MIN_BARS_REQUIRED:
-        detail = "; ".join(errors) if errors else f"only {len(bars)} bars available"
+    eval_count = sum(1 for b in bars if b.date >= start_iso)
+    if eval_count < MIN_BARS_REQUIRED:
+        detail = "; ".join(errors) if errors else f"only {eval_count} bars available"
         raise DataFetchError(
             f"Unable to fetch sufficient real historical daily data for '{symbol}' "
             f"({start_iso} to {end_iso}): {detail}. "
@@ -442,6 +663,7 @@ def fetch_market_data(
         asset_class=asset_class,
         source=source,
         bars=tuple(bars),
+        eval_start_date=eval_start_date,
     )
     if not no_cache:
         _save_cache(cpath, market_data)

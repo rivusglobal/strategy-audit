@@ -13,7 +13,7 @@ from rich.console import Console
 from rich.table import Table
 
 from strategy_audit import RIVUS_LINKS, __version__
-from strategy_audit.data import DataFetchError, fetch_market_data
+from strategy_audit.data import DataFetchError, MarketData, fetch_market_data, load_csv_market_data
 from strategy_audit.engine import BacktestError, ExecutionConfig, run_backtest, run_benchmark
 from strategy_audit.ledger import append_benchmark_to_ledger, append_run_to_ledger
 from strategy_audit.presets import STARTER_SPEC_YAML, get_preset, is_preset, list_presets
@@ -27,12 +27,25 @@ from strategy_audit.render import (
     render_run_markdown,
     render_run_terminal,
 )
-from strategy_audit.specs import LookaheadError, SpecError, load_strategy_file
+from strategy_audit.specs import LookaheadError, SpecError, load_strategy_file, required_warmup_bars
 
 
 def _add_common_backtest_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--symbol", default="SPY", help="Ticker symbol (e.g., SPY, QQQ, BTC-USD, ETH-USD). Default: SPY")
-    parser.add_argument("--start", default="2019-01-01", help="Start date YYYY-MM-DD. Default: 2019-01-01")
+    parser.add_argument(
+        "--symbol",
+        default=None,
+        help="Ticker symbol (e.g., SPY, QQQ, BTC-USD, ETH-USD). Default: SPY (or CSV filename stem with --data)",
+    )
+    parser.add_argument(
+        "--data",
+        default=None,
+        help="Path to a local daily OHLCV CSV file (runs offline without Yahoo/Binance)",
+    )
+    parser.add_argument(
+        "--start",
+        default=None,
+        help="Start date YYYY-MM-DD. Default: 2019-01-01 (or first CSV date with --data)",
+    )
     parser.add_argument("--end", default=None, help="Optional end date YYYY-MM-DD (default: latest available)")
     parser.add_argument("--oos-start", default=None, help="Explicit out-of-sample start date YYYY-MM-DD (default: 70/30 split)")
     parser.add_argument(
@@ -52,6 +65,23 @@ def _add_common_backtest_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--card", default=None, help="Write a 1200x630 PNG Receipt Card to this path")
     parser.add_argument("--no-cache", action="store_true", help="Bypass local ~/.cache/strategy-audit/ cache")
     parser.add_argument("--no-ledger", action="store_true", help="Skip appending run summary to .strategy-audit/ledger.md")
+
+
+def _load_market_data(args: argparse.Namespace, warmup_bars: int) -> MarketData:
+    if args.data:
+        return load_csv_market_data(
+            csv_path=args.data,
+            symbol=args.symbol,
+            start=args.start,
+            end=args.end,
+        )
+    return fetch_market_data(
+        symbol=args.symbol or "SPY",
+        start=args.start or "2019-01-01",
+        end=args.end,
+        no_cache=args.no_cache,
+        warmup_bars=warmup_bars,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -122,12 +152,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     else:
         spec = load_strategy_file(target)
 
-    market_data = fetch_market_data(
-        symbol=args.symbol,
-        start=args.start,
-        end=args.end,
-        no_cache=args.no_cache,
-    )
+    market_data = _load_market_data(args, warmup_bars=required_warmup_bars(spec))
     cfg = ExecutionConfig(
         slippage_bps=args.slippage_bps,
         fee_bps=args.fee_bps,
@@ -155,12 +180,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 def _cmd_benchmark(args: argparse.Namespace) -> int:
     specs = list_presets()
-    market_data = fetch_market_data(
-        symbol=args.symbol,
-        start=args.start,
-        end=args.end,
-        no_cache=args.no_cache,
-    )
+    warmup_bars = max((required_warmup_bars(s) for s in specs), default=0)
+    market_data = _load_market_data(args, warmup_bars=warmup_bars)
     cfg = ExecutionConfig(
         slippage_bps=args.slippage_bps,
         fee_bps=args.fee_bps,

@@ -29,6 +29,7 @@ class ExecutionConfig:
     oos_start: str | None = None
     full_sample: bool = False
     is_fraction: float = 0.70
+    eval_start: str | None = None
 
 
 @dataclass(frozen=True)
@@ -458,26 +459,35 @@ def _determine_verdict(
     ):
         return "Bled Out on Fees"
 
-    # Hard negative net return in OOS
+    # Hard zero or negative net return in OOS
     if oos_m.net_return_pct <= 0.0:
         return "Rejected at OOS Gate"
 
-    # Strong OOS risk-adjusted performance without severe IS->OOS collapse
     is_sharpe = is_m.net_sharpe if is_m is not None else 0.0
     no_collapse = is_sharpe <= 0.0 or oos_m.net_sharpe >= 0.4 * is_sharpe
-    strong_vs_bh = (
-        oos_m.net_return_pct >= oos_m.benchmark_return_pct
-        or oos_m.net_sharpe >= oos_m.benchmark_sharpe
-        or (
-            oos_m.net_sharpe >= 0.8 * oos_m.benchmark_sharpe
-            and abs(oos_m.max_drawdown_pct) <= abs(oos_m.benchmark_max_drawdown_pct)
-        )
-    )
-    if oos_m.net_sharpe >= 0.5 and strong_vs_bh and no_collapse:
-        return "Passed OOS"
 
-    # Positive net return in OOS, or meaningful IS edge that softened in OOS
-    if oos_m.net_return_pct > 0.0 and (oos_m.net_sharpe >= 0.25 or is_sharpe >= 0.5):
+    # A strategy that trails Buy & Hold must NEVER read as "Passed OOS".
+    # Passing OOS requires strictly beating Buy & Hold with strong OOS Sharpe
+    # and without severe IS->OOS decay.
+    if oos_m.net_return_pct > oos_m.benchmark_return_pct:
+        if oos_m.net_sharpe >= 0.5 and no_collapse:
+            return "Passed OOS"
+        if oos_m.net_sharpe >= 0.25 or is_sharpe >= 0.5:
+            return "Regime-Dependent"
+        return "Rejected at OOS Gate"
+
+    # Positive-net strategy that trailed Buy & Hold:
+    # Preserve "Regime-Dependent" for low-trade (<= 1 round-trip) or IS->OOS collapse cases,
+    # and "Rejected at OOS Gate" when both IS and OOS Sharpe are weak.
+    if oos_m.net_return_pct < oos_m.benchmark_return_pct:
+        if oos_m.round_trip_trades >= 2 and oos_m.net_sharpe >= 0.25 and no_collapse:
+            return "Trailed B&H"
+        if oos_m.net_sharpe >= 0.25 or is_sharpe >= 0.5:
+            return "Regime-Dependent"
+        return "Rejected at OOS Gate"
+
+    # Equal to Buy & Hold (0.0 pp alpha): did not beat B&H and did not trail B&H.
+    if oos_m.net_sharpe >= 0.25 or is_sharpe >= 0.5:
         return "Regime-Dependent"
 
     return "Rejected at OOS Gate"
@@ -544,6 +554,8 @@ def _build_scorecard(
     # 3. Risk Manager voice
     if verdict == "Passed OOS":
         action = "Survived local OOS gate — test multi-asset & intraday depth next."
+    elif verdict == "Trailed B&H":
+        action = "Positive net return, but trailed passive Buy & Hold — refine entries or evaluate drawdown trade-off."
     elif verdict == "Bled Out on Fees":
         action = "Friction consumed the edge — lower turnover before re-testing."
     elif verdict == "Regime-Dependent":
@@ -615,7 +627,29 @@ def run_backtest(
         raise BacktestError(f"Insufficient bars ({n}) to run backtest.")
 
     dates = [b.date for b in bars]
-    oos_idx = _resolve_split_index(dates, cfg)
+    eval_start_date = cfg.eval_start or market_data.eval_start_date
+    if eval_start_date is not None:
+        eval_start_idx = -1
+        for i, d in enumerate(dates):
+            if d >= eval_start_date:
+                eval_start_idx = i
+                break
+        if eval_start_idx < 0:
+            raise BacktestError(
+                f"No bars available on or after evaluation start date '{eval_start_date}' "
+                f"(latest bar is '{dates[-1]}')."
+            )
+    else:
+        eval_start_idx = 0
+
+    eval_n = n - eval_start_idx
+    if eval_n < MIN_SPLIT_BARS:
+        raise BacktestError(
+            f"Insufficient bars ({eval_n}) in evaluation window starting {dates[eval_start_idx]} to run backtest."
+        )
+
+    rel_oos_idx = _resolve_split_index(dates[eval_start_idx:], cfg)
+    oos_idx = eval_start_idx + rel_oos_idx if rel_oos_idx is not None else None
     split_mode = "full_sample_unvalidated" if oos_idx is None else "is_oos"
 
     target_weights = _compute_target_weights(spec, market_data)
@@ -666,6 +700,7 @@ def run_backtest(
         w_held = w_target
 
     ann = market_data.annualization_factor
+    eval_ret_start = eval_start_idx + 1
     full_m = _build_window_metrics(
         label="FULL",
         dates=dates,
@@ -676,9 +711,9 @@ def run_backtest(
         entries=entries,
         exits=exits,
         active_weights=active_weights,
-        ret_start=1,
+        ret_start=eval_ret_start,
         ret_end=n - 1,
-        window_start_bar=0,
+        window_start_bar=eval_start_idx,
         window_end_bar=n - 1,
         ann_factor=ann,
     )
@@ -696,9 +731,9 @@ def run_backtest(
             entries=entries,
             exits=exits,
             active_weights=active_weights,
-            ret_start=1,
+            ret_start=eval_ret_start,
             ret_end=oos_idx - 1,
-            window_start_bar=0,
+            window_start_bar=eval_start_idx,
             window_end_bar=oos_idx - 1,
             ann_factor=ann,
         )

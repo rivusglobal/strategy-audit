@@ -47,13 +47,17 @@ def _fmt_sharpe(val: float) -> str:
     return f"{val:.2f}"
 
 
+def _fmt_source_label(source: str) -> str:
+    return "CSV" if source.lower() == "csv" else source.title()
+
+
 def _verdict_color(verdict: str) -> str:
     v = verdict.lower()
     if "passed" in v:
         return GREEN_HEX
     if "rejected" in v or "bled out" in v:
         return RED_HEX
-    if "regime" in v or "unvalidated" in v:
+    if "trailed" in v or "regime" in v or "unvalidated" in v:
         return AMBER_HEX
     return ACCENT_HEX
 
@@ -64,7 +68,7 @@ def _verdict_rich_style(verdict: str) -> str:
         return "bold green"
     if "rejected" in v or "bled out" in v:
         return "bold red"
-    if "regime" in v or "unvalidated" in v:
+    if "trailed" in v or "regime" in v or "unvalidated" in v:
         return "bold yellow"
     return "bold cyan"
 
@@ -89,7 +93,7 @@ def render_run_markdown(result: AuditResult) -> str:
     lines = [
         f"## Strategy Audit Receipt: {result.spec.name} (`{result.spec.slug}`)",
         "",
-        f"**Symbol:** `{result.canonical_symbol}` ({result.data_source.title()} daily)  ",
+        f"**Symbol:** `{result.canonical_symbol}` ({_fmt_source_label(result.data_source)} daily)  ",
         f"**Verdict:** **{result.verdict}**  ",
         f"**Window:** {win_label} (`{p.start_date}` to `{p.end_date}`, {p.bars} bars)",
         "",
@@ -145,7 +149,7 @@ def render_benchmark_markdown(result: BenchmarkResult) -> str:
     lines = [
         f"## Strategy Audit Benchmark: {result.canonical_symbol} ({win_label})",
         "",
-        f"**Window:** `{first.start_date}` to `{first.end_date}` ({first.bars} bars, {result.data_source.title()} daily)",
+        f"**Window:** `{first.start_date}` to `{first.end_date}` ({first.bars} bars, {_fmt_source_label(result.data_source)} daily)",
         "",
         "| Strategy | Gross Ret | Net Ret | Fill+Cost Drag | Net Sharpe | Max DD | Trades | vs B&H | Verdict |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
